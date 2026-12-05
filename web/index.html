@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Patience Diff</title>
+  <meta name="description" content="Patience Diff contra o diff por alinhamento: LIS e alinhamento de sequências aplicados ao git diff.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap">
+  <link rel="stylesheet" href="estilo.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="pular" href="#problema">Pular para a comparação</a>
+
+  <header class="nav">
+    <div class="nav-dentro">
+      <a class="marca" href="#topo" aria-label="Patience Diff, voltar ao início">
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <rect x="2" y="3" width="11" height="2.4" rx="1.2" fill="currentColor" opacity=".35"/>
+          <rect x="2" y="7" width="16" height="2.4" rx="1.2" fill="#30d158"/>
+          <rect x="2" y="11" width="13" height="2.4" rx="1.2" fill="#30d158"/>
+          <rect x="2" y="15" width="8" height="2.4" rx="1.2" fill="currentColor" opacity=".35"/>
+        </svg>
+        Patience Diff
+      </a>
+      <nav aria-label="Seções">
+        <a href="#problema">O problema</a>
+        <a href="#tabela">A tabela</a>
+        <a href="#como">Como funciona</a>
+        <a href="#velocidade">Velocidade</a>
+        <a href="#mundo-real">Mundo real</a>
+      </nav>
+      <a class="botao botao-pequeno" href="#problema">Comparar</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= HERO ================= -->
+    <section id="topo" class="secao preta hero">
+      <div class="moldura hero-grade">
+        <div class="hero-texto">
+          <h1 class="display" data-entra>O diff que lê o seu código.</h1>
+          <p class="abertura" data-entra>O Patience Diff usa a Maior Subsequência Crescente para decidir <em>quais</em> linhas casar. Mesmo tamanho de diff, sem picotar a mudança.</p>
+          <div class="acoes" data-entra>
+            <a class="botao" href="#problema">Ver a diferença</a>
+            <a class="link" href="#tabela">Como funciona</a>
+          </div>
+        </div>
+        <figure class="minimapas" data-ui data-entra aria-label="Minimapa dos dois diffs do exemplo clássico">
+          <div class="minimapa-col">
+            <div class="minimapa" id="mini-alinhamento" aria-hidden="true"></div>
+            <figcaption><b id="mini-alinhamento-num">9 blocos</b><span>Alinhamento</span></figcaption>
+          </div>
+          <div class="minimapa-col">
+            <div class="minimapa" id="mini-patience" aria-hidden="true"></div>
+            <figcaption><b id="mini-patience-num">4 blocos</b><span>Patience</span></figcaption>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ================= O PROBLEMA ================= -->
+    <section id="problema" class="secao branca">
+      <div class="moldura">
+        <header class="cabeca">
+          <h2 class="titulo" data-entra>Mesmo tamanho. Leitura oposta.</h2>
+          <p class="abertura" data-entra>Os dois algoritmos removem e inserem o mesmo número de linhas. Só que o alinhamento só conta <em>quantas</em> linhas casam e acaba casando a chave de uma função com a chave de outra. O patience ancora primeiro nas linhas que só aparecem uma vez.</p>
+        </header>
+
+        <div class="controles-diff" data-entra>
+          <div class="segmentado" role="group" aria-label="Exemplo" id="exemplos"></div>
+          <label class="contexto">Linhas de contexto
+            <input id="contexto" type="number" min="0" max="20" value="3" inputmode="numeric">
+          </label>
+        </div>
+        <p id="descricao-exemplo" class="descricao" data-entra></p>
+
+        <details class="editor" id="editor">
+          <summary>Editar os arquivos</summary>
+          <div class="duas">
+            <label class="campo">Arquivo antigo
+              <textarea id="antigo" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+            </label>
+            <label class="campo">Arquivo novo
+              <textarea id="novo" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+            </label>
+          </div>
+          <div class="acoes">
+            <button id="btn-comparar" class="botao" type="button">Comparar</button>
+            <span id="status-comparar" class="status" role="status"></span>
+          </div>
+        </details>
+
+        <div class="duas paineis" id="resultados-diff">
+          <article class="painel" data-alg="alinhamento" data-ui data-entra>
+            <header>
+              <h3>Alinhamento</h3>
+              <p class="painel-sub">Programação dinâmica da LCS, O(n·m)</p>
+              <p class="painel-num"></p>
+            </header>
+            <div class="diff" tabindex="0" aria-label="Diff por alinhamento"></div>
+          </article>
+          <article class="painel" data-alg="patience" data-ui data-entra>
+            <header>
+              <h3>Patience</h3>
+              <p class="painel-sub">Linhas únicas e LIS, O(n log n) mais as lacunas</p>
+              <p class="painel-num"></p>
+            </header>
+            <div class="diff" tabindex="0" aria-label="Diff por patience"></div>
+          </article>
+        </div>
+        <p class="legenda"><span class="amostra" aria-hidden="true"></span><span>Casamento espúrio: uma linha trivial, como <code>}</code> ou uma linha vazia, casada entre duas mudanças.</span></p>
+      </div>
+    </section>
+
+    <!-- ================= A TABELA (PROGRAMAÇÃO DINÂMICA) ================= -->
+    <section id="tabela" class="secao branca">
+      <div class="moldura">
+        <header class="cabeca">
+          <h2 class="titulo" data-entra>A tabela por trás do alinhamento.</h2>
+          <p class="abertura" data-entra>Para casar o máximo de linhas, o alinhamento monta uma tabela. Cada célula responde: <em>daqui para frente, quantas linhas ainda dá para casar?</em> Ela é preenchida do fim para o começo, sempre usando células que já estão prontas. Esse é o truque da programação dinâmica: cada subproblema é resolvido uma única vez. O patience também usa essa tabela, nas lacunas em que não há nenhuma linha única.</p>
+        </header>
+
+        <div class="dp-grade">
+          <div data-entra>
+            <ol class="passos">
+              <li><b>Preencha a tabela.</b> Se as duas linhas são iguais, a célula vale 1 mais a da diagonal. Se são diferentes, vale o maior entre a célula de baixo e a da direita. A borda vale 0: sem linhas, nada casa.</li>
+              <li><b>Siga o caminho.</b> Saia do canto de cima à esquerda. Linhas iguais casam e andam na diagonal. Senão, ande para o lado de maior valor: para baixo remove uma linha do antigo, para a direita insere uma linha do novo.</li>
+              <li><b>Leia o diff.</b> O caminho é o diff. O número do canto de cima à esquerda é quantas linhas casam, e nenhum outro diff casa mais que isso.</li>
+            </ol>
+<pre class="recorrencia"><code>L[i][j] = quantas linhas casam entre
+          o antigo a partir de i
+          e o novo a partir de j
+
+iguais:      1 + L[i+1][j+1]
+diferentes:  o maior entre L[i+1][j]
+             e L[i][j+1]
+borda:       0 (um dos arquivos acabou)</code></pre>
+            <p class="descricao">São n × m células, cada uma calculada uma vez em tempo constante: O(n·m) em tempo e em memória.</p>
+          </div>
+
+          <div class="dp-palco" data-ui data-entra>
+            <div class="segmentado" role="group" aria-label="Exemplo da tabela" id="dp-exemplos"></div>
+            <div class="palco-topo">
+              <div class="tocador" role="group" aria-label="Controles da tabela">
+                <button type="button" class="icone" data-dp="inicio" aria-label="Voltar ao início">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-8 6 8 6z"/></svg>
+                </button>
+                <button type="button" class="icone" data-dp="voltar" aria-label="Passo anterior">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                </button>
+                <button type="button" class="icone tocar" data-dp="tocar" id="dp-btn-tocar" aria-label="Tocar">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class="i-tocar"><path d="M8 5l11 7-11 7z"/></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class="i-pausar"><path d="M8 5v14M16 5v14"/></svg>
+                </button>
+                <button type="button" class="icone" data-dp="avancar" aria-label="Próximo passo">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                </button>
+                <button type="button" class="icone" data-dp="fim" aria-label="Ir para o fim">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 6l8 6-8 6z"/></svg>
+                </button>
+              </div>
+              <input id="dp-passo" class="dp-slider" type="range" min="0" max="0" value="0" aria-label="Passo da tabela">
+              <span id="dp-rotulo" class="status" aria-live="polite"></span>
+              <label class="campo">Velocidade
+                <select id="dp-velocidade" aria-label="Velocidade da animação">
+                  <option value="0.5">0,5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
+                  <option value="8">8×</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="dp-tabela" id="dp-tabela" aria-label="Tabela da programação dinâmica"></div>
+            <p id="dp-legenda" class="dp-legenda" aria-live="polite"></p>
+
+            <div>
+              <p class="dp-sub">O diff que o caminho produz</p>
+              <div class="diff dp-diff" tabindex="0" aria-label="Diff produzido pelo caminho"><table id="dp-diff"></table></div>
+            </div>
+
+            <details class="editor">
+              <summary>Editar as linhas</summary>
+              <div class="duas">
+                <label class="campo">Arquivo antigo
+                  <textarea id="dp-antigo" class="dp-texto" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+                </label>
+                <label class="campo">Arquivo novo
+                  <textarea id="dp-novo" class="dp-texto" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+                </label>
+              </div>
+              <div class="acoes">
+                <button id="dp-btn-montar" class="botao" type="button">Montar a tabela</button>
+                <span id="dp-status" class="status" role="status"></span>
+              </div>
+            </details>
+            <p class="descricao">Os números nos cabeçalhos são os números das linhas. A tabela usa os arquivos inteiros (até 24 linhas cada); o código real antes pula o começo e o fim iguais, o que não muda o tamanho do diff.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= COMO FUNCIONA ================= -->
+    <section id="como" class="secao cinza">
+      <div class="moldura">
+        <header class="cabeca">
+          <h2 class="titulo" data-entra>Cartas viram âncoras.</h2>
+          <p class="abertura" data-entra>Cada linha que aparece uma única vez nos dois arquivos vira uma carta. As cartas caem em pilhas, e o número de pilhas é o tamanho da maior sequência crescente.</p>
+        </header>
+
+        <div class="como-grade">
+          <ol class="passos" data-entra>
+            <li><b>Ache as linhas únicas.</b> Uma linha que aparece uma vez no antigo e uma vez no novo quase certamente é a mesma linha. A carta mostra a posição dela no arquivo novo.</li>
+            <li><b>Distribua as cartas.</b> Na ordem do arquivo antigo, cada carta vai para a pilha mais à esquerda cujo topo é maior que ela. A pilha certa sai por busca binária.</li>
+            <li><b>Siga os ponteiros.</b> A partir da última pilha, os ponteiros desenham a maior sequência crescente: as linhas que ficaram na mesma ordem. Essas são as âncoras.</li>
+            <li><b>Repita nas lacunas.</b> Entre duas âncoras, o processo recomeça. Sem nenhuma linha única, cai no alinhamento.</li>
+          </ol>
+
+          <div class="palco" data-ui data-entra>
+            <div class="palco-topo">
+              <div class="tocador" role="group" aria-label="Controles da animação">
+                <button type="button" class="icone" data-passo="inicio" aria-label="Voltar ao início">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-8 6 8 6z"/></svg>
+                </button>
+                <button type="button" class="icone" data-passo="voltar" aria-label="Carta anterior">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                </button>
+                <button type="button" class="icone tocar" data-passo="tocar" id="btn-tocar" aria-label="Tocar">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class="i-tocar"><path d="M8 5l11 7-11 7z"/></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class="i-pausar"><path d="M8 5v14M16 5v14"/></svg>
+                </button>
+                <button type="button" class="icone" data-passo="avancar" aria-label="Próxima carta">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                </button>
+                <button type="button" class="icone" data-passo="fim" aria-label="Ir para o fim">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 6l8 6-8 6z"/></svg>
+                </button>
+              </div>
+              <input id="passo" type="range" min="0" max="0" value="0" aria-label="Carta atual">
+              <span id="rotulo-passo" class="status" aria-live="polite"></span>
+            </div>
+            <div id="pilhas" class="pilhas"></div>
+            <p id="info-lis" class="palco-rodape"></p>
+          </div>
+        </div>
+
+        <details class="mais">
+          <summary>Ver todas as linhas únicas</summary>
+          <div class="tabela-rolagem"><table id="tabela-pares"></table></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ================= VELOCIDADE ================= -->
+    <section id="velocidade" class="secao preta">
+      <div class="moldura">
+        <header class="cabeca">
+          <h2 class="display display-secao sem-caixa" data-entra>n² contra n log n.</h2>
+          <p class="abertura" data-entra>O alinhamento cresce ao quadrado; o patience, quase em linha reta. Em escala logarítmica, a inclinação da reta é o expoente da complexidade: o alinhamento sobe com inclinação perto de 2. O patience fica perto de 1, até o pior caso: um arquivo sem nenhuma linha única, em que ele vira o próprio alinhamento.</p>
+        </header>
+
+        <div class="controles-bench" data-entra>
+          <button data-modo="rapido" class="botao btn-bench" type="button">Medir agora</button>
+          <button data-modo="completo" class="botao botao-contorno btn-bench" type="button">Medição completa (cerca de 20 s)</button>
+          <label class="seletor">Resultado salvo
+            <select id="bench-salvo"><option value="">Nenhum</option></select>
+          </label>
+        </div>
+        <p id="status-bench" class="status" role="status"></p>
+
+        <div class="duas graficos">
+          <figure class="grafico" data-ui data-entra><figcaption>Tempo em milissegundos</figcaption><div id="graf-tempo"></div></figure>
+          <figure class="grafico" data-ui data-entra><figcaption>Pico de memória em KB</figcaption><div id="graf-mem"></div></figure>
+        </div>
+
+        <details class="mais">
+          <summary>Ver os números</summary>
+          <div class="tabela-rolagem"><table id="tabela-bench"></table></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ================= MUNDO REAL ================= -->
+    <section id="mundo-real" class="secao branca">
+      <div class="moldura">
+        <header class="cabeca">
+          <h2 class="titulo" data-entra>Testado em commits reais.</h2>
+          <p class="abertura" data-entra>Os dois algoritmos rodam sobre cada arquivo modificado nos commits de um repositório git, e o resultado é conferido contra o próprio <code>git diff</code>.</p>
+        </header>
+
+        <div id="resumo-repo" class="fatos" data-entra></div>
+
+        <form class="form-repo" id="form-repo" data-entra>
+          <label class="campo largo">Pasta de um repositório git
+            <input id="repo-caminho" type="text" placeholder="/caminho/para/um/repositorio" autocomplete="off" aria-describedby="ajuda-repo">
+          </label>
+          <label class="campo">Commits
+            <input id="repo-commits" type="number" min="1" max="1000" value="50" inputmode="numeric">
+          </label>
+          <button id="btn-repo" class="botao" type="submit">Analisar repositório</button>
+          <label class="campo">Resultado salvo
+            <select id="repo-salvo"><option value="">Nenhum</option></select>
+          </label>
+        </form>
+        <p id="ajuda-repo" class="descricao">Exemplo: um clone do flask. Análises grandes levam alguns minutos.</p>
+        <p id="status-repo" class="status" role="status"></p>
+
+        <details class="mais" open>
+          <summary>Arquivos em que os dois diffs ficaram diferentes</summary>
+          <p class="descricao">Ordenados pela diferença de blocos de mudança. "Abrir" mostra o par antes e depois na comparação, se o repositório estiver nesta máquina.</p>
+          <div class="tabela-rolagem"><table id="tabela-repo"></table></div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape secao cinza">
+    <div class="moldura rodape-grade">
+      <div>
+        <p class="rodape-titulo">Patience Diff</p>
+        <p>Projeto de Algoritmos. Maior Subsequência Crescente e alinhamento de sequências aplicados ao <code>git diff</code>. Python puro, só biblioteca padrão.</p>
+      </div>
+      <div>
+        <p class="rodape-titulo">Rodar na sua máquina</p>
+        <p><code>python3 servidor.py --abrir</code></p>
+        <p><code>python3 -m unittest -v</code></p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
