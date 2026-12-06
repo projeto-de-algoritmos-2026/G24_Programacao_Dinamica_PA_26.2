@@ -514,3 +514,190 @@ function dpIniciar() {
   }
 }
 
+/* ================= 3. VELOCIDADE ================= */
+const CORES = ["#ff9f0a", "#30d158", "#8e8e93"];
+
+function inclinacao(pontos, campo) {
+  const xs = [], ys = [];
+  for (const p of pontos) if (p[campo] > 0) { xs.push(Math.log10(p.linhas)); ys.push(Math.log10(p[campo])); }
+  const n = xs.length;
+  if (n < 2) return null;
+  // ajusta so a metade final da serie: o comeco e dominado por custos fixos
+  const ini = Math.max(0, Math.floor(n / 2) - (n % 2 === 0 ? 1 : 0));
+  const X = xs.slice(ini), Y = ys.slice(ini);
+  const mx = X.reduce((a, b) => a + b) / X.length, my = Y.reduce((a, b) => a + b) / Y.length;
+  let num = 0, den = 0;
+  X.forEach((x, k) => { num += (x - mx) * (Y[k] - my); den += (x - mx) ** 2; });
+  return den ? num / den : null;
+}
+
+function graficoLog(el, series, campo) {
+  const W = 560, H = 340, m = { e: 58, d: 34, t: 10, b: 40 };
+  const pts = series.flatMap((s) => s.pontos.filter((p) => p[campo] > 0));
+  if (!pts.length) { el.innerHTML = `<div class="vazio">Sem medição ainda. Clique em Medir agora.</div>`; return; }
+  const lx = pts.map((p) => Math.log10(p.linhas)), ly = pts.map((p) => Math.log10(p[campo]));
+  const x0 = Math.floor(Math.min(...lx)), x1 = Math.ceil(Math.max(...lx));
+  const y0 = Math.floor(Math.min(...ly)), y1 = Math.ceil(Math.max(...ly));
+  const X = (v) => m.e + ((Math.log10(v) - x0) / (x1 - x0 || 1)) * (W - m.e - m.d);
+  const Y = (v) => H - m.b - ((Math.log10(v) - y0) / (y1 - y0 || 1)) * (H - m.t - m.b);
+  const g = [];
+  for (let e = x0; e <= x1; e++) {
+    const v = 10 ** e;
+    g.push(`<text x="${X(v)}" y="${H - m.b + 20}" text-anchor="middle">${fmt(v)}</text>`);
+  }
+  for (let e = y0; e <= y1; e++) {
+    const v = 10 ** e;
+    g.push(`<line class="grade" x1="${m.e}" x2="${W - m.d}" y1="${Y(v)}" y2="${Y(v)}"/>`);
+    g.push(`<text x="${m.e - 10}" y="${Y(v) + 4}" text-anchor="end">${v < 1 ? fmt(v, 2) : fmt(v)}</text>`);
+  }
+  g.push(`<text x="${(W + m.e) / 2}" y="${H - 4}" text-anchor="middle">linhas do arquivo</text>`);
+  const linhas = series.map((s, i) => {
+    const ps = s.pontos.filter((p) => p[campo] > 0);
+    const d = ps.map((p, k) => `${k ? "L" : "M"}${X(p.linhas).toFixed(1)},${Y(p[campo]).toFixed(1)}`).join("");
+    const pontos = ps.map((p) => `<circle cx="${X(p.linhas)}" cy="${Y(p[campo])}" r="4" fill="${CORES[i]}"><title>${esc(s.nome)}: ${fmt(p.linhas)} linhas, ${fmt(p[campo], 1)}</title></circle>`).join("");
+    return `<path d="${d}" fill="none" stroke="${CORES[i]}" stroke-width="2.5" stroke-linejoin="round"/>${pontos}`;
+  }).join("");
+  const leg = series.map((s, i) => {
+    const k = inclinacao(s.pontos, campo);
+    const nome = esc(s.nome.replace(" (sem linhas unicas)", " (sem linhas únicas)"));
+    return `<span style="--c:${CORES[i]}">${nome}${k == null ? "" : `, inclinação <b>${fmt(k, 2)}</b>`}</span>`;
+  }).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico log-log">${g.join("")}${linhas}</svg><div class="leg">${leg}</div>`;
+}
+
+function renderBench(r) {
+  graficoLog($("#graf-tempo"), r.series, "ms");
+  graficoLog($("#graf-mem"), r.series, "kb");
+  const linhas = r.series.flatMap((s) => s.pontos.map((p) => `<tr><td>${esc(s.nome)}</td><td class="num">${fmt(p.linhas)}</td><td class="num">${fmt(p.ms, 2)}</td><td class="num">${p.kb == null ? "" : fmt(p.kb, 1)}</td></tr>`));
+  tabelaPreguicosa("#tabela-bench", `<tr><th>Série</th><th class="num">Linhas</th><th class="num">Tempo (ms)</th><th class="num">Memória (KB)</th></tr>${linhas.join("")}`);
+  status("#status-bench", `Medição ${r.modo === "completo" ? "completa" : "rápida"} em Python ${r.python}, ${r.maquina}, com ${Math.round(r.taxa_de_edicao * 100)}% das linhas editadas.`);
+}
+
+$$(".btn-bench").forEach((b) => b.addEventListener("click", async () => {
+  $$(".btn-bench").forEach((x) => (x.disabled = true));
+  status("#status-bench", "Medindo. A tabela do alinhamento cresce ao quadrado, então os arquivos grandes demoram.");
+  try {
+    renderBench(await api("/api/benchmark", { modo: b.dataset.modo }));
+  } catch (e) {
+    status("#status-bench", `A medição falhou: ${e.message}`, true);
+  } finally {
+    $$(".btn-bench").forEach((x) => (x.disabled = false));
+  }
+}));
+
+/* ================= 4. MUNDO REAL ================= */
+let repoAtual = null;
+
+function renderRepo(r) {
+  repoAtual = r;
+  const s = r.resumo;
+  if (!s.arquivos) {
+    $("#resumo-repo").innerHTML = `<div class="vazio">Nenhum arquivo de texto foi modificado nesses commits. Tente mais commits ou outro repositório.</div>`;
+    $("#tabela-repo").innerHTML = "";
+    return;
+  }
+  const pct = (x) => (x ? `${fmt(x.pct, 1)}%` : "Não conferido");
+  const fato = (v, texto, destaque = false) => `<div class="fato${destaque ? " destaque" : ""}"><b>${v}</b><p>${texto}</p></div>`;
+  $("#resumo-repo").innerHTML = [
+    fato(fmt(s.arquivos), `arquivos modificados em ${fmt(r.commits)} commits analisados.`),
+    fato(fmt(s.patience_com_menos_blocos), `vezes em que o patience mostrou a mudança em menos blocos.`, true),
+    fato(fmt(s.patience_com_mais_blocos), `vezes em que ele mostrou em mais blocos.`),
+    fato(`${fmt(s.ms_alinhamento / s.ms_patience, 1)}×`, `mais rápido que o alinhamento: ${fmt(s.ms_patience / 1000, 1)} s contra ${fmt(s.ms_alinhamento / 1000, 1)} s.`),
+    fato(pct(s.confere_git_minimal), `do alinhamento igual ao <code>git diff --minimal</code>.`),
+    fato(pct(s.confere_git_patience), `do patience igual ao <code>git diff --patience</code>.`),
+  ].join("");
+
+  const tot = (m) => m.removidas + m.inseridas;
+  const dif = r.arquivos
+    .filter((x) => x.alinhamento.blocos_de_mudanca !== x.patience.blocos_de_mudanca
+      || x.alinhamento.casamentos_espurios !== x.patience.casamentos_espurios || tot(x.alinhamento) !== tot(x.patience))
+    .sort((a, b) => (b.alinhamento.blocos_de_mudanca - b.patience.blocos_de_mudanca) - (a.alinhamento.blocos_de_mudanca - a.patience.blocos_de_mudanca));
+  if (!dif.length) {
+    $("#tabela-repo").innerHTML = `<tr><td>Os dois diffs saíram iguais em todos os arquivos.</td></tr>`;
+    return;
+  }
+  $("#tabela-repo").innerHTML =
+    `<tr><th></th><th class="opc">Commit</th><th>Arquivo</th><th class="num opc">Linhas</th><th class="num">Blocos (ali / pat)</th><th class="num opc">Espúrios (ali / pat)</th><th class="num opc">Mudanças (ali / pat)</th><th class="num opc">ms (ali / pat)</th></tr>` +
+    dif.map((x, k) => `<tr>
+      <td><button type="button" data-ver="${k}" aria-label="Abrir ${esc(x.arquivo)} na comparação">Abrir</button></td>
+      <td class="opc"><code>${esc(x.commit)}</code></td><td class="mono"><code>${esc(x.arquivo)}</code></td><td class="num opc">${fmt(x.linhas)}</td>
+      <td class="num">${x.alinhamento.blocos_de_mudanca} / ${x.patience.blocos_de_mudanca}</td>
+      <td class="num opc">${x.alinhamento.casamentos_espurios} / ${x.patience.casamentos_espurios}</td>
+      <td class="num opc">${tot(x.alinhamento)} / ${tot(x.patience)}</td>
+      <td class="num opc">${fmt(x.alinhamento.ms, 1)} / ${fmt(x.patience.ms, 1)}</td></tr>`).join("");
+  $$("[data-ver]", $("#tabela-repo")).forEach((b) => b.addEventListener("click", () => verArquivo(dif[Number(b.dataset.ver)])));
+}
+
+async function verArquivo(x) {
+  status("#status-repo", `Abrindo ${x.arquivo}…`);
+  try {
+    const r = await api("/api/repositorio/arquivo", { caminho: repoAtual.repositorio, commit: x.commit, arquivo: x.arquivo });
+    $("#antigo").value = r.antigo;
+    $("#novo").value = r.novo;
+    marcarExemplo("livre");
+    $("#descricao-exemplo").textContent = `${x.arquivo}, commit ${x.commit}, em ${repoAtual.repositorio}.`;
+    status("#status-repo", "");
+    $("#problema").scrollIntoView({ behavior: semMovimento() ? "auto" : "smooth" });
+    comparar();
+  } catch (e) {
+    status("#status-repo", `Não deu para abrir: ${e.message}`, true);
+  }
+}
+
+$("#form-repo").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = $("#btn-repo");
+  if (!$("#repo-caminho").value.trim()) {
+    status("#status-repo", "Informe a pasta de um repositório git para analisar.", true);
+    $("#repo-caminho").focus();
+    return;
+  }
+  btn.disabled = true;
+  status("#status-repo", "Analisando os commits. Isso pode levar alguns minutos.");
+  try {
+    renderRepo(await api("/api/repositorio", {
+      caminho: $("#repo-caminho").value,
+      commits: Number($("#repo-commits").value) || 50,
+    }));
+    status("#status-repo", "Análise concluída.");
+  } catch (e) {
+    status("#status-repo", `A análise falhou: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ================= inicio ================= */
+async function iniciar() {
+  prepararEntradas();
+  prepararNav();
+  try {
+    exemplos = await api("/api/exemplos");
+  } catch (e) {
+    status("#status-comparar", "O servidor não respondeu. Rode python3 servidor.py e recarregue a página.", true);
+    return;
+  }
+  const curto = { frete: "Troca de função", mover: "Função movida" };
+  $("#exemplos").innerHTML = exemplos.map((e) => `<button type="button" data-id="${e.id}" aria-pressed="false">${esc(curto[e.id] || e.nome)}</button>`).join("")
+    + `<button type="button" data-id="livre" aria-pressed="false">Texto livre</button>`;
+  $$("#exemplos button").forEach((b) => b.addEventListener("click", () => carregarExemplo(b.dataset.id)));
+  desenharHero(exemplos[0]);
+  carregarExemplo(exemplos[0].id);
+  dpIniciar();
+
+  try {
+    const salvos = await api("/api/resultados");
+    const bench = salvos.filter((s) => s.tipo === "benchmark");
+    const repos = salvos.filter((s) => s.tipo === "repositorio");
+    const opcoes = (lista) => `<option value="">Nenhum</option>` + lista.map((s, k) => `<option value="${k}">${esc(s.nome)}</option>`).join("");
+    $("#bench-salvo").innerHTML = opcoes(bench);
+    $("#repo-salvo").innerHTML = opcoes(repos);
+    $("#bench-salvo").onchange = (e) => e.target.value && renderBench(bench[e.target.value].dados);
+    $("#repo-salvo").onchange = (e) => e.target.value && renderRepo(repos[e.target.value].dados);
+    if (bench.length) { $("#bench-salvo").value = "0"; renderBench(bench[0].dados); }
+    else graficoLog($("#graf-tempo"), [], "ms"), graficoLog($("#graf-mem"), [], "kb");
+    if (repos.length) { $("#repo-salvo").value = "0"; renderRepo(repos[0].dados); }
+    else $("#resumo-repo").innerHTML = `<div class="vazio">Nenhuma análise salva ainda. Informe a pasta de um repositório abaixo.</div>`;
+  } catch (e) { /* sem resultados salvos */ }
+}
+iniciar();
