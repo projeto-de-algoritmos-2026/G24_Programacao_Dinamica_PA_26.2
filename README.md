@@ -2,7 +2,21 @@
 
 ## Vídeo de demonstração
 
-<!-- Inserir o link do vídeo e as capturas de tela da aplicação após a gravação. -->
+[Assista ao vídeo de demonstração no YouTube](https://youtu.be/FsdRX-hPVC8?is=Zr6qW63q_mQNfWEe)
+
+### Capturas de tela
+
+**Comparação dos diffs**
+
+![Comparação lado a lado entre o alinhamento por LCS e o Patience Diff](docs/imagens/comparacao-diffs.png)
+
+**Matriz interativa da LCS**
+
+![Matriz da LCS com o caminho usado para reconstruir o diff](docs/imagens/matriz-lcs.png)
+
+**Pilhas da LIS e seleção de âncoras**
+
+![Demonstração do método da paciência com cartas distribuídas em pilhas](docs/imagens/pilhas-lis.png)
 
 ---
 
